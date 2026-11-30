@@ -1,11 +1,11 @@
 /**
- * PlatformRuntime.js V4
+ * PlatformRuntime.js V4.0
  * Universal Financial UI Chassis & High-Impact Charting Engine
- * Calypso Dashboard Studio
+ * Calypso Dashboard Studio (bydataset Contract Schema)
  */
 
 // ============================================================================
-// 1. LIFECYCLE, IDENTITY, CONTRACT NORMALIZATION & THEME STATE MANAGEMENT
+// 1. LIFECYCLE, IDENTITY & THEME STATE MANAGEMENT
 // ============================================================================
 
 function toSafeDomId(value, fallback = 'item') {
@@ -39,10 +39,9 @@ function extractInitials(name) {
     return name.substring(0, 2).toUpperCase();
 }
 
-function hydrateProfileIdentity(source) {
-    if (!source) return;
-    const metadata = source.metadata || source;
-    const profileName = source.generatedFor || metadata.generatedFor || metadata.userName || metadata.user || 'Authorized User';
+function hydrateProfileIdentity(contract) {
+    if (!contract) return;
+    const profileName = contract.generatedFor || 'Authorized User';
     const userNameElem = document.getElementById('userNameAnchor');
     const userAvatarElem = document.getElementById('userAvatarAnchor');
 
@@ -54,157 +53,19 @@ function hydrateProfileIdentity(source) {
     }
 }
 
-function resolveValuationTimestamp(source) {
-    if (!source) return null;
-    return source.valuationtionDatetime ||
-        source.valuationDatetime ||
-        source.executionDatetime ||
-        source.metadata?.extractedAt ||
-        null;
+function resolveValuationTimestamp(contract) {
+    if (!contract) return null;
+    return contract.valuationtionDatetime || contract.valuationDatetime || contract.executionDatetime || null;
 }
 
-function resolveDatasetKey(source) {
-    if (!source) return 'default';
-    if (typeof source === 'string') return source;
-    if (source.bydataset && typeof source.bydataset === 'object') {
-        const keys = Object.keys(source.bydataset);
+function resolveDatasetKey(contract) {
+    if (!contract) return 'default';
+    if (typeof contract === 'string') return contract;
+    if (contract.bydataset && typeof contract.bydataset === 'object') {
+        const keys = Object.keys(contract.bydataset);
         if (keys.length > 0) return keys[0];
     }
-    const metadata = source.metadata || source;
-    return metadata.templateId || metadata.domain || metadata.packageId || source.summary || source.id || 'default';
-}
-
-/**
- * Normalizes both new `bydataset` contract format and legacy `metadata`/`sampleData` format
- * into a unified map of domain entries: { [domainName]: normalizedDomainSchema }.
- */
-function normalizeContractPayload(rawContract) {
-    if (!rawContract || typeof rawContract !== 'object') return {};
-
-    const normalizedDomains = {};
-    const sharedMeta = {
-        id: rawContract.id ?? rawContract.metadata?.id ?? null,
-        summary: rawContract.summary ?? rawContract.metadata?.summary ?? '',
-        description: rawContract.description ?? rawContract.metadata?.description ?? '',
-        generatedFor: rawContract.generatedFor ?? rawContract.metadata?.generatedFor ?? '',
-        contractFileName: rawContract.contractFileName ?? rawContract.metadata?.contractFileName ?? '',
-        valuationtionDatetime: rawContract.valuationtionDatetime ?? rawContract.valuationDatetime ?? null,
-        valuationDatetime: rawContract.valuationDatetime ?? rawContract.valuationtionDatetime ?? null,
-        executionDatetime: rawContract.executionDatetime ?? null,
-        extractedAt: resolveValuationTimestamp(rawContract),
-        status: rawContract.status ?? 'COMPLETE',
-        message: rawContract.message ?? '',
-        templateId: rawContract.metadata?.templateId ?? rawContract.summary ?? rawContract.id ?? '',
-        packageId: rawContract.metadata?.packageId ?? null,
-        signature: rawContract.metadata?.signature ?? null
-    };
-
-    const normalizeColumn = (col) => {
-        if (typeof col === 'string') {
-            return { name: col, field: col, datatype: 'string', type: 'string' };
-        }
-        const colName = col.name || col.field || col.key;
-        const colType = (col.datatype || col.type || 'string').toLowerCase();
-        return {
-            ...col,
-            name: colName,
-            field: colName,
-            datatype: colType,
-            type: colType
-        };
-    };
-
-    const normalizePreset = (p) => ({
-        key: p.key || p.name || p.field || p.label,
-        name: p.key || p.name || p.field || p.label,
-        alias: p.alias || p.label || p.key || p.name,
-        label: p.alias || p.label || p.key || p.name,
-        value: p.value ?? p.fixedValue ?? '-'
-    });
-
-    const normalizeExposed = (e) => {
-        const keyName = e.key || e.name || e.field;
-        const rawType = e.datatype || e.type || 'string';
-        return {
-            ...e,
-            key: keyName,
-            name: keyName,
-            field: keyName,
-            alias: e.alias || e.label || keyName,
-            label: e.alias || e.label || keyName,
-            datatype: rawType,
-            type: rawType,
-            defaultValue: e.defaultValue ?? e.value ?? ''
-        };
-    };
-
-    // 1. New Format: `bydataset` object map
-    if (rawContract.bydataset && typeof rawContract.bydataset === 'object' && !Array.isArray(rawContract.bydataset)) {
-        Object.entries(rawContract.bydataset).forEach(([domainName, dsObj]) => {
-            if (!dsObj || typeof dsObj !== 'object') return;
-            const records = Array.isArray(dsObj.data) ? dsObj.data : (Array.isArray(dsObj.sampleData) ? dsObj.sampleData : []);
-            const cols = Array.isArray(dsObj.columns) ? dsObj.columns.map(normalizeColumn) : [];
-            const presets = Array.isArray(dsObj.presetCriteria) ? dsObj.presetCriteria.map(normalizePreset) : [];
-            const exposed = Array.isArray(dsObj.exposedCriteria) ? dsObj.exposedCriteria.map(normalizeExposed) : [];
-
-            normalizedDomains[domainName] = {
-                ...rawContract,
-                ...dsObj,
-                domain: domainName,
-                id: sharedMeta.id,
-                summary: sharedMeta.summary,
-                generatedFor: sharedMeta.generatedFor,
-                contractFileName: sharedMeta.contractFileName,
-                valuationtionDatetime: sharedMeta.valuationtionDatetime,
-                valuationDatetime: sharedMeta.valuationDatetime,
-                executionDatetime: sharedMeta.executionDatetime,
-                duration: dsObj.duration ?? null,
-                count: dsObj.count ?? records.length,
-                metadata: {
-                    ...sharedMeta,
-                    domain: domainName,
-                    templateId: sharedMeta.templateId || domainName
-                },
-                columns: cols,
-                presetCriteria: presets,
-                exposedCriteria: exposed,
-                data: records,
-                sampleData: records
-            };
-        });
-        return normalizedDomains;
-    }
-
-    // 2. Legacy Format: Single flat contract with `metadata` / `columns` / `sampleData`
-    const domainKey = resolveDatasetKey(rawContract);
-    const records = Array.isArray(rawContract.data) ? rawContract.data : (Array.isArray(rawContract.sampleData) ? rawContract.sampleData : []);
-    const cols = Array.isArray(rawContract.columns) ? rawContract.columns.map(normalizeColumn) : [];
-    const presets = Array.isArray(rawContract.presetCriteria) ? rawContract.presetCriteria.map(normalizePreset) : [];
-    const exposed = Array.isArray(rawContract.exposedCriteria) ? rawContract.exposedCriteria.map(normalizeExposed) : [];
-
-    normalizedDomains[domainKey] = {
-        ...rawContract,
-        domain: domainKey,
-        id: sharedMeta.id,
-        summary: sharedMeta.summary,
-        generatedFor: sharedMeta.generatedFor,
-        contractFileName: sharedMeta.contractFileName,
-        valuationtionDatetime: sharedMeta.valuationtionDatetime,
-        valuationDatetime: sharedMeta.valuationDatetime,
-        executionDatetime: sharedMeta.executionDatetime,
-        metadata: {
-            ...sharedMeta,
-            ...(rawContract.metadata || {}),
-            domain: domainKey
-        },
-        columns: cols,
-        presetCriteria: presets,
-        exposedCriteria: exposed,
-        data: records,
-        sampleData: records
-    };
-
-    return normalizedDomains;
+    return contract.summary || contract.id || 'default';
 }
 
 function getPlatformThemeTokens() {
@@ -334,32 +195,34 @@ function formatIsoToDatetimeLocal(dateStr) {
 }
 
 // ============================================================================
-// 3. MULTI-CONTRACT CRITERIA DECK HARMONIZATION UTILITIES
+// 3. CONTRACT CRITERIA DECK HARMONIZATION UTILITIES (`bydataset`)
 // ============================================================================
 
-function mergeCriteriaParameters(explicitParams = [], contractRegistry = {}) {
+function getDatasetEntries(contractSource = {}) {
+    if (!contractSource || typeof contractSource !== 'object') return [];
+    if (contractSource.bydataset && typeof contractSource.bydataset === 'object') {
+        return Object.entries(contractSource.bydataset);
+    }
+    return Object.entries(contractSource).filter(([, val]) => val && typeof val === 'object');
+}
+
+function mergeCriteriaParameters(explicitParams = [], contractSource = {}) {
     const paramMap = new Map();
+    const datasets = getDatasetEntries(contractSource).map(([, ds]) => ds);
 
     const presetKeys = new Set();
-    Object.values(contractRegistry || {}).forEach(contract => {
-        if (!contract) return;
-        const datasets = contract.bydataset ? Object.values(contract.bydataset) : [contract];
-        datasets.forEach(ds => {
-            const presets = ds.presetCriteria || ds.preDefinedParameters || ds.lockedFilters || [];
-            if (Array.isArray(presets)) {
-                presets.forEach(p => {
-                    const k = (p.key || p.name || p.field || p.alias || p.label || '').trim().toLowerCase();
-                    if (k) presetKeys.add(k);
-                });
-            }
+    datasets.forEach(ds => {
+        (ds.presetCriteria || []).forEach(p => {
+            const k = (p.key || p.alias || '').trim().toLowerCase();
+            if (k) presetKeys.add(k);
         });
     });
 
     const registerParam = (p) => {
         if (!p) return;
-        const fieldKey = (p.key || p.field || p.name || p.id || '').trim();
-        if (!fieldKey) return;
-        const canonicalKey = fieldKey.toLowerCase();
+        const keyName = (p.key || p.field || p.name || '').trim();
+        if (!keyName) return;
+        const canonicalKey = keyName.toLowerCase();
 
         if (presetKeys.has(canonicalKey)) return;
 
@@ -368,27 +231,26 @@ function mergeCriteriaParameters(explicitParams = [], contractRegistry = {}) {
             rawType === 'datetime' ? 'datetime-local' :
             rawType === 'date' ? 'date' :
             rawType === 'number' ? 'number' :
-            (p.options && Array.isArray(p.options)) ? 'select' : 'text'
+            Array.isArray(p.options) ? 'select' : 'text'
         );
 
         if (!paramMap.has(canonicalKey)) {
             paramMap.set(canonicalKey, {
-                id: p.id || `param-${toSafeDomId(fieldKey)}`,
-                field: fieldKey,
-                key: fieldKey,
-                label: p.alias || p.label || fieldKey.replace(/_/g, ' '),
-                type: rawType,
+                id: `param-${toSafeDomId(keyName)}`,
+                key: keyName,
+                field: keyName,
+                label: p.alias || p.label || keyName.replace(/_/g, ' '),
                 datatype: rawType,
                 widget: widgetType,
-                defaultValue: p.defaultValue ?? p.value ?? '',
+                defaultValue: p.value ?? p.defaultValue ?? '',
                 options: p.options || undefined,
                 required: Boolean(p.required)
             });
         } else {
             const existing = paramMap.get(canonicalKey);
             if (!existing.options && p.options) existing.options = p.options;
-            if (!existing.defaultValue && (p.defaultValue || p.value)) {
-                existing.defaultValue = p.defaultValue ?? p.value;
+            if (!existing.defaultValue && (p.value || p.defaultValue)) {
+                existing.defaultValue = p.value ?? p.defaultValue;
             }
         }
     };
@@ -397,93 +259,22 @@ function mergeCriteriaParameters(explicitParams = [], contractRegistry = {}) {
         explicitParams.forEach(registerParam);
     }
 
-    Object.values(contractRegistry || {}).forEach(contract => {
-        if (!contract) return;
-        const datasets = contract.bydataset ? Object.values(contract.bydataset) : [contract];
-        datasets.forEach(ds => {
-            const exposed = ds.exposedCriteria || ds.parameters || ds.inputParameters || [];
-            if (Array.isArray(exposed)) {
-                exposed.forEach(item => {
-                    registerParam({
-                        key: item.key || item.name || item.field,
-                        field: item.key || item.name || item.field,
-                        alias: item.alias || item.label || item.key || item.name,
-                        label: item.alias || item.label || item.key || item.name,
-                        datatype: item.datatype || item.type,
-                        type: item.datatype || item.type,
-                        defaultValue: item.defaultValue ?? item.value,
-                        options: item.options
-                    });
-                });
-            }
-        });
+    datasets.forEach(ds => {
+        (ds.exposedCriteria || []).forEach(registerParam);
     });
 
     return Array.from(paramMap.values());
 }
 
-function extractPreDefinedAudits(explicitAudits = {}, contractRegistry = {}) {
+function extractPreDefinedAudits(contractSource = {}) {
     const domainsMap = {};
 
-    if (explicitAudits && explicitAudits.domains && typeof explicitAudits.domains === 'object') {
-        Object.keys(explicitAudits.domains).forEach(dom => {
-            domainsMap[dom] = Array.isArray(explicitAudits.domains[dom]) 
-                ? [...explicitAudits.domains[dom]] 
-                : [];
-        });
-    }
-
-    Object.keys(contractRegistry || {}).forEach(domName => {
-        if (domName === 'default') return;
-        const contract = contractRegistry[domName];
-        if (!contract) return;
-
-        // Handle raw contract with nested `bydataset` if passed directly
-        if (contract.bydataset && typeof contract.bydataset === 'object') {
-            Object.entries(contract.bydataset).forEach(([subDom, subDs]) => {
-                if (!domainsMap[subDom]) domainsMap[subDom] = [];
-                const presets = subDs.presetCriteria || subDs.preDefinedParameters || subDs.lockedFilters || [];
-                if (Array.isArray(presets)) {
-                    presets.forEach(p => {
-                        const keyName = p.key || p.name || p.field || p.alias || p.label;
-                        const displayLabel = p.alias || p.label || keyName;
-                        const exists = domainsMap[subDom].some(existing => (existing.key || existing.name || existing.label) === keyName);
-                        if (!exists) {
-                            domainsMap[subDom].push({
-                                key: keyName,
-                                name: keyName,
-                                alias: displayLabel,
-                                label: displayLabel,
-                                fixedValue: p.fixedValue ?? p.value ?? '-'
-                            });
-                        }
-                    });
-                }
-            });
-            return;
-        }
-
-        if (!domainsMap[domName]) {
-            domainsMap[domName] = [];
-        }
-
-        const presets = contract.presetCriteria || contract.preDefinedParameters || contract.lockedFilters || [];
-        if (Array.isArray(presets)) {
-            presets.forEach(p => {
-                const keyName = p.key || p.name || p.field || p.alias || p.label;
-                const displayLabel = p.alias || p.label || keyName;
-                const exists = domainsMap[domName].some(existing => (existing.key || existing.name || existing.label) === keyName);
-                if (!exists) {
-                    domainsMap[domName].push({
-                        key: keyName,
-                        name: keyName,
-                        alias: displayLabel,
-                        label: displayLabel,
-                        fixedValue: p.fixedValue ?? p.value ?? '-'
-                    });
-                }
-            });
-        }
+    getDatasetEntries(contractSource).forEach(([domName, ds]) => {
+        domainsMap[domName] = (ds.presetCriteria || []).map(p => ({
+            key: p.key,
+            label: p.alias || p.key,
+            value: p.value ?? '-'
+        }));
     });
 
     return domainsMap;
@@ -1333,8 +1124,6 @@ function initFromUrlHash() {
     window.activeDashboardSpec = spec;
     if (spec.bydataset && spec.bydataset[datasetId]?.data) {
         window.activeDataset = spec.bydataset[datasetId].data;
-    } else if (spec.contract?.sampleData) {
-        window.activeDataset = spec.contract.sampleData;
     }
 
     mountCanvasShell();
@@ -1359,18 +1148,14 @@ function initFromUrlHash() {
 }
 
 window.addEventListener('contract:uploaded', (e) => {
-    if (!e.detail) return;
-    let records = [];
-    if (e.detail.bydataset && typeof e.detail.bydataset === 'object') {
-        const firstKey = Object.keys(e.detail.bydataset)[0];
-        records = firstKey ? (e.detail.bydataset[firstKey].data || []) : [];
-    } else {
-        records = e.detail.sampleData || e.detail.data || (Array.isArray(e.detail) ? e.detail : []);
-    }
+    if (!e.detail?.bydataset || typeof e.detail.bydataset !== 'object') return;
+    const firstKey = Object.keys(e.detail.bydataset)[0];
+    const records = firstKey ? (e.detail.bydataset[firstKey].data || []) : [];
     if (records.length && window.dashboardSpec) {
         window.activeDataset = records;
-        window.dashboardSpec.contract = window.dashboardSpec.contract || {};
-        window.dashboardSpec.contract.sampleData = records;
+        if (window.dashboardSpec.bydataset?.[firstKey]) {
+            window.dashboardSpec.bydataset[firstKey].data = records;
+        }
         if (typeof window.hydrateDashboard === 'function') {
             window.hydrateDashboard(window.dashboardSpec);
         } else if (typeof window.renderDashboard === 'function') {
@@ -1395,11 +1180,10 @@ if (typeof window !== 'undefined') {
 }
 
 // ============================================================================
-// 9.5 NATIVE PLATFORM INGESTION & BOOTSTRAP ENGINE
+// 9.5 NATIVE PLATFORM INGESTION & BOOTSTRAP ENGINE (`bydataset`)
 // ============================================================================
 
 function initPlatform(options = {}) {
-    // 0. Auto-mount canvas shell if absent from HTML document
     mountCanvasShell();
     
     const {
@@ -1411,45 +1195,27 @@ function initPlatform(options = {}) {
         fetchCalypsoFn = null
     } = options;
 
-    // 0.25. Normalize raw `bydataset` contracts into contractRegistry & activeDataBuffer if needed
-    const normalizeIntoRegistry = (rawObj) => {
-        if (!rawObj || typeof rawObj !== 'object') return;
-        const normalizedMap = normalizeContractPayload(rawObj);
-        Object.entries(normalizedMap).forEach(([domKey, normSchema]) => {
+    const primaryContract = (contractSchema && Object.keys(contractSchema).length > 0)
+        ? contractSchema
+        : (window.CONTRACT_SCHEMA || null);
+
+    // Populate registry & data buffer from primaryContract.bydataset if not yet populated
+    if (primaryContract?.bydataset && typeof primaryContract.bydataset === 'object') {
+        Object.entries(primaryContract.bydataset).forEach(([domKey, dsObj]) => {
             if (!contractRegistry[domKey]) {
-                contractRegistry[domKey] = normSchema;
-            } else {
-                // Ensure normalized aliases exist on pre-registered entries
-                contractRegistry[domKey].columns = contractRegistry[domKey].columns || normSchema.columns;
-                contractRegistry[domKey].presetCriteria = contractRegistry[domKey].presetCriteria || normSchema.presetCriteria;
-                contractRegistry[domKey].exposedCriteria = contractRegistry[domKey].exposedCriteria || normSchema.exposedCriteria;
-                contractRegistry[domKey].sampleData = contractRegistry[domKey].sampleData || normSchema.sampleData;
-                contractRegistry[domKey].data = contractRegistry[domKey].data || normSchema.data;
+                contractRegistry[domKey] = dsObj;
             }
             if (!Array.isArray(activeDataBuffer[domKey]) || activeDataBuffer[domKey].length === 0) {
-                activeDataBuffer[domKey] = normSchema.data || normSchema.sampleData || [];
+                activeDataBuffer[domKey] = dsObj.data || [];
             }
         });
-    };
-
-    if (contractSchema && Object.keys(contractSchema).length > 0) {
-        normalizeIntoRegistry(contractSchema);
-    }
-    Object.values(contractRegistry).forEach(entry => {
-        if (entry && entry.bydataset) {
-            normalizeIntoRegistry(entry);
-        }
-    });
-
-    // 0.5. Automated Profile Hydration Anchor
-    const initialSchema = (contractSchema && Object.keys(contractSchema).length > 0)
-        ? contractSchema
-        : (Object.values(contractRegistry)[0] || window.CONTRACT_SCHEMA || null);
-    if (initialSchema) {
-        hydrateProfileIdentity(initialSchema);
     }
 
-    // 1. Zone 1 Visibility & Dual-Mode Routing
+    if (primaryContract) {
+        hydrateProfileIdentity(primaryContract);
+    }
+
+    // Zone 1 Visibility & Dual-Mode Routing
     const adminHeader = document.getElementById('platformAdminBar');
     if (isProduction) {
         if (adminHeader) adminHeader.style.display = 'none';
@@ -1459,149 +1225,70 @@ function initPlatform(options = {}) {
         return;
     }
 
-    // 2. Generic Ingestion Processor (Supports both new `bydataset` format & legacy format)
+    // Strict `bydataset` Ingestion Processor
     function processPayload(parsed) {
-        if (!parsed || typeof parsed !== 'object') return false;
+        if (!parsed || typeof parsed !== 'object' || !parsed.bydataset || typeof parsed.bydataset !== 'object') {
+            return false;
+        }
 
-        // Validate Contract ID (New Format) or Package / Signature (Legacy Format)
-        const expectedId = contractSchema?.id ?? contractSchema?.metadata?.id;
-        const incomingId = parsed.id ?? parsed.metadata?.id;
-        if (expectedId !== undefined && expectedId !== null && incomingId !== undefined && incomingId !== null) {
-            if (String(incomingId) !== String(expectedId)) {
+        // Validate Contract ID
+        if (primaryContract?.id !== undefined && primaryContract?.id !== null && parsed.id !== undefined && parsed.id !== null) {
+            if (String(parsed.id) !== String(primaryContract.id)) {
                 return false;
             }
         }
 
-        const targetPackage = contractSchema?.metadata?.packageId;
-        if (targetPackage && parsed.metadata?.packageId !== targetPackage) {
-            return false;
-        }
-        if (!targetPackage && contractSchema?.metadata?.signature && 
-            parsed.metadata?.signature && parsed.metadata.signature !== contractSchema.metadata.signature) {
-            return false;
-        }
-
-        // Automatic User Profile Hydration from Ingested Payload
-        if (parsed.generatedFor || parsed.metadata?.generatedFor) {
+        // Hydrate profile & root timestamps
+        if (parsed.generatedFor) {
             hydrateProfileIdentity(parsed);
         }
-
-        // Update top-level timestamps if present on incoming contract
-        if (parsed.valuationtionDatetime || parsed.valuationDatetime || parsed.executionDatetime) {
-            if (contractSchema) {
-                if (parsed.valuationtionDatetime) contractSchema.valuationtionDatetime = parsed.valuationtionDatetime;
-                if (parsed.valuationDatetime) contractSchema.valuationDatetime = parsed.valuationDatetime;
-                if (parsed.executionDatetime) contractSchema.executionDatetime = parsed.executionDatetime;
-            }
-            if (window.CONTRACT_SCHEMA) {
-                if (parsed.valuationtionDatetime) window.CONTRACT_SCHEMA.valuationtionDatetime = parsed.valuationtionDatetime;
-                if (parsed.valuationDatetime) window.CONTRACT_SCHEMA.valuationDatetime = parsed.valuationDatetime;
-                if (parsed.executionDatetime) window.CONTRACT_SCHEMA.executionDatetime = parsed.executionDatetime;
-            }
+        if (primaryContract) {
+            if (parsed.valuationtionDatetime) primaryContract.valuationtionDatetime = parsed.valuationtionDatetime;
+            if (parsed.valuationDatetime) primaryContract.valuationDatetime = parsed.valuationDatetime;
+            if (parsed.executionDatetime) primaryContract.executionDatetime = parsed.executionDatetime;
         }
 
-        // Primary Match (New Format): `bydataset` multi-dataset envelope
-        if (parsed.bydataset && typeof parsed.bydataset === 'object' && !Array.isArray(parsed.bydataset)) {
-            const incomingDomains = Object.keys(parsed.bydataset);
-            if (incomingDomains.length === 0) return false;
+        const incomingDomains = Object.keys(parsed.bydataset);
+        if (incomingDomains.length === 0) return false;
 
-            const normalizedIncoming = normalizeContractPayload(parsed);
-            const registeredDomains = Object.keys(contractRegistry || {});
-            let matchedAnyDataset = false;
+        const registeredDomains = Object.keys(contractRegistry);
+        let matchedAny = false;
 
-            for (const domKey of incomingDomains) {
-                const incomingDs = normalizedIncoming[domKey];
-                if (!incomingDs) continue;
+        for (const domKey of incomingDomains) {
+            const incomingDs = parsed.bydataset[domKey];
+            if (!incomingDs || !Array.isArray(incomingDs.data)) continue;
 
-                if (registeredDomains.length > 0 && !contractRegistry[domKey]) {
-                    continue;
+            if (registeredDomains.length > 0 && !contractRegistry[domKey]) {
+                continue;
+            }
+
+            const regDs = contractRegistry[domKey];
+            if (regDs && Array.isArray(regDs.columns) && regDs.columns.length > 0 && Array.isArray(incomingDs.columns) && incomingDs.columns.length > 0) {
+                const regColNames = new Set(regDs.columns.map(c => c.name));
+                const overlap = incomingDs.columns.filter(c => regColNames.has(c.name)).length;
+                if (overlap === 0) continue;
+            }
+
+            if (!contractRegistry[domKey]) {
+                contractRegistry[domKey] = incomingDs;
+            } else {
+                contractRegistry[domKey].data = incomingDs.data;
+                if (Array.isArray(incomingDs.presetCriteria)) {
+                    contractRegistry[domKey].presetCriteria = incomingDs.presetCriteria;
                 }
-
-                // Verify schema column compatibility if registered
-                const regContract = contractRegistry[domKey];
-                if (regContract && Array.isArray(regContract.columns) && regContract.columns.length > 0 && Array.isArray(incomingDs.columns) && incomingDs.columns.length > 0) {
-                    const regColNames = new Set(regContract.columns.map(c => c.name || c.field || c.key));
-                    const incomingColNames = incomingDs.columns.map(c => c.name || c.field || c.key);
-                    const overlap = incomingColNames.filter(c => regColNames.has(c)).length;
-                    if (overlap === 0) {
-                        continue;
-                    }
+                if (Array.isArray(incomingDs.exposedCriteria)) {
+                    contractRegistry[domKey].exposedCriteria = incomingDs.exposedCriteria;
                 }
-
-                if (!contractRegistry[domKey]) {
-                    contractRegistry[domKey] = incomingDs;
-                } else {
-                    contractRegistry[domKey].data = incomingDs.data;
-                    contractRegistry[domKey].sampleData = incomingDs.data;
-                    if (incomingDs.presetCriteria?.length) {
-                        contractRegistry[domKey].presetCriteria = incomingDs.presetCriteria;
-                    }
-                    if (incomingDs.exposedCriteria?.length) {
-                        contractRegistry[domKey].exposedCriteria = incomingDs.exposedCriteria;
-                    }
-                }
-
-                activeDataBuffer[domKey] = incomingDs.data || [];
-                matchedAnyDataset = true;
             }
 
-            return matchedAnyDataset;
+            activeDataBuffer[domKey] = incomingDs.data;
+            matchedAny = true;
         }
 
-        // Legacy Primary Match: Template ID or Domain Key
-        const templateId = parsed.metadata?.templateId || parsed.metadata?.domain || parsed.metadata?.semanticDomain;
-        if (templateId && activeDataBuffer[templateId] !== undefined) {
-            activeDataBuffer[templateId] = parsed.sampleData || parsed.data || [];
-            return true;
-        }
-
-        // Legacy Secondary Match: Multi-Domain Bundle Keys
-        let matchedBundle = false;
-        Object.keys(contractRegistry || {}).forEach(dom => {
-            if (parsed[dom] && Array.isArray(parsed[dom])) {
-                activeDataBuffer[dom] = parsed[dom];
-                matchedBundle = true;
-            }
-        });
-        if (matchedBundle) return true;
-
-        // Legacy Fallback: Schema Column Key Overlap
-        const incomingRecords = parsed.sampleData || parsed.data || (Array.isArray(parsed) ? parsed : []);
-        const incomingSample = incomingRecords[0] || {};
-        const incomingKeys = Object.keys(incomingSample);
-        let bestDomain = null;
-        let maxOverlap = 0;
-
-        for (const [dom, contract] of Object.entries(contractRegistry || {})) {
-            if (!contract) continue;
-            const schemaCols = (contract.columns || []).map(c => c.field || c.name || c.key);
-            const overlap = incomingKeys.filter(k => schemaCols.includes(k)).length;
-            if (overlap > maxOverlap) {
-                maxOverlap = overlap;
-                bestDomain = dom;
-            }
-        }
-
-        if (bestDomain && maxOverlap > 0) {
-            activeDataBuffer[bestDomain] = incomingRecords;
-            return true;
-        }
-
-        // Single Contract Fallback
-        if (contractSchema && !Object.keys(contractRegistry || {}).length) {
-            const schemaCols = (contractSchema.columns || []).map(c => c.field || c.name || c.key);
-            const overlap = incomingKeys.filter(k => schemaCols.includes(k)).length;
-            if (overlap > 0) {
-                const singleKey = resolveDatasetKey(contractSchema);
-                activeDataBuffer[singleKey] = incomingRecords;
-                return true;
-            }
-        }
-
-        return false;
+        return matchedAny;
     }
 
-    // 3. Multi-File Batch devFileInput Listener
+    // Multi-File Batch devFileInput Listener
     const fileInput = document.getElementById('devFileInput');
     if (fileInput) {
         fileInput.addEventListener('change', async function(e) {
@@ -1637,7 +1324,7 @@ function initPlatform(options = {}) {
 }
 
 // ============================================================================
-// 9.6 NATIVE CRITERIA POPOVER DECK & STATE ENGINE (PHASE 2)
+// 9.6 NATIVE CRITERIA POPOVER DECK & STATE ENGINE (`bydataset`)
 // ============================================================================
 
 let _criteriaSlideIndex = 0;
@@ -1646,24 +1333,18 @@ function renderCriteriaPopover(criteria = [], isInitial = false, options = {}) {
     const container = document.getElementById('studio-criteria-fields-container');
     if (!container) return;
 
-    const contractRegistry = options.contractRegistry || window.CONTRACT_REGISTRY || {};
-    const contractSchema = options.contractSchema || window.CONTRACT_SCHEMA || {};
-
-    const effectiveRegistry = Object.keys(contractRegistry).length > 0
-        ? contractRegistry
-        : (contractSchema && Object.keys(contractSchema).length > 0 
-            ? normalizeContractPayload(contractSchema)
-            : {});
+    const contractSource = (options.contractSchema && options.contractSchema.bydataset)
+        ? options.contractSchema
+        : (window.CONTRACT_SCHEMA?.bydataset ? window.CONTRACT_SCHEMA : (options.contractRegistry || window.CONTRACT_REGISTRY || {}));
 
     const explicitParams = Array.isArray(criteria) ? criteria : [];
-    const mergedParams = mergeCriteriaParameters(explicitParams, effectiveRegistry);
-
-    const auditDomainsMap = extractPreDefinedAudits({}, effectiveRegistry);
+    const mergedParams = mergeCriteriaParameters(explicitParams, contractSource);
+    const auditDomainsMap = extractPreDefinedAudits(contractSource);
     const domainKeys = Object.keys(auditDomainsMap);
 
     const getValueForField = (param) => {
         if (isInitial) return '';
-        const match = (criteria || []).find(c => (c.key || c.field || c.name) === param.field);
+        const match = (criteria || []).find(c => (c.key || c.field || c.name) === param.key);
         if (match && (match.value !== undefined || match.defaultValue !== undefined)) {
             const val = match.value ?? match.defaultValue;
             return param.widget === 'datetime-local' ? formatIsoToDatetimeLocal(val) : val;
@@ -1688,13 +1369,12 @@ function renderCriteriaPopover(criteria = [], isInitial = false, options = {}) {
     } else {
         mergedParams.forEach((p, idx) => {
             const val = getValueForField(p);
-            const fieldId = `studio-crit-${toSafeDomId(p.field)}-${idx}`;
-            const safeFieldAttr = escapeHtmlAttr(p.field);
+            const fieldId = `studio-crit-${toSafeDomId(p.key)}-${idx}`;
+            const safeFieldAttr = escapeHtmlAttr(p.key);
             const safeValAttr = escapeHtmlAttr(val);
-            const pType = String(p.datatype || p.type || '').toLowerCase();
 
             section1HTML += `<div class="studio-form-group criteria-input-field">`;
-            section1HTML += `<label class="studio-form-label" for="${fieldId}">${p.alias || p.label || p.field}</label>`;
+            section1HTML += `<label class="studio-form-label" for="${fieldId}">${p.label || p.key}</label>`;
 
             if (p.options && Array.isArray(p.options) && p.options.length > 0) {
                 section1HTML += `<select id="${fieldId}" name="${fieldId}" class="studio-form-select" data-criteria-field="${safeFieldAttr}">`;
@@ -1705,11 +1385,11 @@ function renderCriteriaPopover(criteria = [], isInitial = false, options = {}) {
                     section1HTML += `<option value="${escapeHtmlAttr(optVal)}" ${selected}>${optLabel}</option>`;
                 });
                 section1HTML += `</select>`;
-            } else if (p.widget === 'datetime-local' || pType === 'datetime') {
+            } else if (p.widget === 'datetime-local' || p.datatype === 'datetime') {
                 section1HTML += `<input id="${fieldId}" name="${fieldId}" type="datetime-local" class="studio-form-input" data-criteria-field="${safeFieldAttr}" value="${safeValAttr}">`;
-            } else if (p.widget === 'date' || pType === 'date') {
+            } else if (p.widget === 'date' || p.datatype === 'date') {
                 section1HTML += `<input id="${fieldId}" name="${fieldId}" type="date" class="studio-form-input" data-criteria-field="${safeFieldAttr}" value="${safeValAttr}">`;
-            } else if (p.widget === 'number' || pType === 'number') {
+            } else if (p.widget === 'number' || p.datatype === 'number') {
                 section1HTML += `<input id="${fieldId}" name="${fieldId}" type="number" class="studio-form-input" data-criteria-field="${safeFieldAttr}" value="${safeValAttr}">`;
             } else {
                 section1HTML += `<input id="${fieldId}" name="${fieldId}" type="text" class="studio-form-input" data-criteria-field="${safeFieldAttr}" value="${safeValAttr}">`;
@@ -1761,8 +1441,8 @@ function renderCriteriaPopover(criteria = [], isInitial = false, options = {}) {
                 items.forEach(it => {
                     section2HTML += `
                         <div class="studio-form-group" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                            <span class="studio-form-label" style="font-size: 12px;">${it.alias || it.label || it.key || it.name}</span>
-                            <span class="criteria-read-only-tag">${it.fixedValue ?? it.value ?? '-'}</span>
+                            <span class="studio-form-label" style="font-size: 12px;">${it.label || it.key}</span>
+                            <span class="criteria-read-only-tag">${it.value ?? '-'}</span>
                         </div>
                     `;
                 });
@@ -1851,8 +1531,8 @@ function initCriteriaPopover(options = {}) {
             const inputs = container ? container.querySelectorAll('[data-criteria-field]') : [];
             const updated = [];
             inputs.forEach(inp => {
-                const f = inp.getAttribute('data-criteria-field');
-                updated.push({ key: f, field: f, name: f, value: inp.value });
+                const k = inp.getAttribute('data-criteria-field');
+                updated.push({ key: k, field: k, name: k, value: inp.value });
             });
             togglePopover(false);
             if (typeof onCommit === 'function') {
@@ -1867,7 +1547,7 @@ function initCriteriaPopover(options = {}) {
 }
 
 // ============================================================================
-// 9.7 NATIVE UNIVERSAL DATAGRID & MULTI-DOMAIN TAB ENGINE (PHASE 3 FIXED)
+// 9.7 NATIVE UNIVERSAL DATAGRID & MULTI-DOMAIN TAB ENGINE
 // ============================================================================
 
 window.domainTableStates = window.domainTableStates || {};
@@ -1899,14 +1579,6 @@ function computeGridAggregate(data, col, type) {
     if (type === 'AVG') {
         const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
         return avg.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-    if (type === 'MIN') {
-        const min = Math.min(...vals);
-        return min.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-    if (type === 'MAX') {
-        const max = Math.max(...vals);
-        return max.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
     return '-';
 }
@@ -1956,37 +1628,20 @@ function renderDataGrid(options = {}) {
     const domain = currentConfig.domain;
     const state = getDomainState(domain);
 
-    // Build column metadata map (`name` -> `{ name, datatype }`)
-    const columnMetaMap = {};
+    const datatypeMap = {};
     let columns = [];
     if (Array.isArray(currentConfig.columns)) {
         currentConfig.columns.forEach(c => {
-            if (typeof c === 'object' && c !== null) {
-                const colName = c.field || c.name || c.key;
-                const colDatatype = String(c.datatype || c.type || 'string').toLowerCase();
-                columns.push(colName);
-                columnMetaMap[colName] = { name: colName, datatype: colDatatype };
-            } else {
-                columns.push(c);
-                columnMetaMap[c] = { name: c, datatype: 'string' };
-            }
+            const colName = typeof c === 'object' ? c.name : c;
+            const colType = typeof c === 'object' ? String(c.datatype || 'string').toLowerCase() : 'string';
+            columns.push(colName);
+            datatypeMap[colName] = colType;
         });
-    } else if (typeof currentConfig.columns === 'object' && currentConfig.columns !== null) {
-        columns = Object.keys(currentConfig.columns);
-        columns.forEach(k => {
-            const rawVal = currentConfig.columns[k];
-            const dt = typeof rawVal === 'string' ? rawVal.toLowerCase() : String(rawVal?.datatype || rawVal?.type || 'string').toLowerCase();
-            columnMetaMap[k] = { name: k, datatype: dt };
-        });
+    } else if (rawData.length > 0) {
+        columns = Object.keys(currentConfig.data[0]);
     }
 
     let rawData = currentConfig.data || [];
-    if (columns.length === 0 && rawData.length > 0) {
-        columns = Object.keys(rawData[0]);
-        columns.forEach(k => {
-            columnMetaMap[k] = { name: k, datatype: typeof rawData[0][k] === 'number' ? 'number' : 'string' };
-        });
-    }
 
     if (state.searchTerm) {
         const term = state.searchTerm.toLowerCase();
@@ -1996,11 +1651,11 @@ function renderDataGrid(options = {}) {
     }
 
     if (state.sortKey) {
-        const sortColType = columnMetaMap[state.sortKey]?.datatype || 'string';
+        const isNum = datatypeMap[state.sortKey] === 'number';
         rawData = [...rawData].sort((a, b) => {
             const valA = a[state.sortKey] !== undefined && a[state.sortKey] !== null ? a[state.sortKey] : '';
             const valB = b[state.sortKey] !== undefined && b[state.sortKey] !== null ? b[state.sortKey] : '';
-            if (sortColType === 'number' || (typeof valA === 'number' && typeof valB === 'number')) {
+            if (isNum || (typeof valA === 'number' && typeof valB === 'number')) {
                 return ((Number(valA) || 0) - (Number(valB) || 0)) * state.sortDir;
             }
             return String(valA).localeCompare(String(valB)) * state.sortDir;
@@ -2048,8 +1703,7 @@ function renderDataGrid(options = {}) {
         const icon = isSorted ? (state.sortDir === 1 ? '▲' : '▼') : '⇅';
         const opacity = isSorted ? '1' : '0.4';
         const color = isSorted ? '#38bdf8' : 'inherit';
-        const colDt = columnMetaMap[col]?.datatype || 'string';
-        const align = colDt === 'number' ? 'right' : 'left';
+        const align = datatypeMap[col] === 'number' ? 'right' : 'left';
         theadHTML += `<th data-grid-id="${safeGridAttr}" data-domain="${safeDomainAttr}" data-sort="${escapeHtmlAttr(col)}" style="padding: 6px 12px; text-align: ${align}; cursor: pointer; color: ${color}; white-space: nowrap; font-size: 11px;">${col} <span class="sort-icon" style="opacity: ${opacity}; font-size: 10px; margin-left: 4px;">${icon}</span></th>`;
     });
     theadHTML += `</tr></thead>`;
@@ -2062,18 +1716,16 @@ function renderDataGrid(options = {}) {
             tbodyHTML += '<tr style="border-bottom: 1px solid rgba(125,125,125,0.1);">';
             columns.forEach(col => {
                 let val = row[col];
-                const colDt = columnMetaMap[col]?.datatype || 'string';
-                const isNumericCol = colDt === 'number' || typeof val === 'number';
-                const align = isNumericCol ? 'right' : 'left';
-
+                const isNum = datatypeMap[col] === 'number' || typeof val === 'number';
+                const align = isNum ? 'right' : 'left';
                 if (val === undefined || val === null) {
                     val = '';
-                } else if (isNumericCol && !isNaN(Number(val))) {
+                } else if (isNum && !isNaN(Number(val))) {
                     const lowerCol = col.toLowerCase();
                     if (lowerCol.includes('id') || lowerCol === 'hmsyear' || lowerCol === 'hmsmonth') {
                         val = String(val);
                     } else {
-                        val = Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+                        val = Number(val).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 4 });
                     }
                 }
                 tbodyHTML += `<td style="padding: 8px 12px; text-align: ${align}; white-space: nowrap; font-size: 12px;">${val}</td>`;
@@ -2091,8 +1743,7 @@ function renderDataGrid(options = {}) {
         if (idx === 0) {
             tfootHTML += `<td style="padding: 8px 12px;"></td>`;
         } else {
-            const colDt = columnMetaMap[col]?.datatype || 'string';
-            const align = colDt === 'number' ? 'right' : 'left';
+            const align = datatypeMap[col] === 'number' ? 'right' : 'left';
             const aggType = state.aggregates[col] || 'OFF';
             const aggResult = computeGridAggregate(rawData, col, aggType);
             const aggSelectId = `${safeGridId}-agg-${safeDomainId}-${toSafeDomId(col, 'col')}-${idx}`;
@@ -2102,7 +1753,7 @@ function renderDataGrid(options = {}) {
                 : `<button type="button" class="agg-result-pill" style="background: rgba(125, 125, 125, 0.08); border: none; font-weight: 700; color: inherit; cursor: pointer; padding: 2px 6px; border-radius: 4px; font-size: 11px;">${aggResult}</button>`;
 
             let selectHTML = `<select id="${aggSelectId}" name="${aggSelectId}" aria-label="Aggregate function for ${safeColAttr}" class="agg-col-select" data-grid-id="${safeGridAttr}" data-domain="${safeDomainAttr}" data-col="${safeColAttr}" style="display: none; font-size: 10px; padding: 2px; border-radius: 4px;">`;
-            ['OFF', 'SUM', 'AVG', 'MIN', 'MAX', 'COUNT'].forEach(opt => {
+            ['OFF', 'SUM', 'AVG', 'COUNT'].forEach(opt => {
                 selectHTML += `<option value="${opt}" ${opt === aggType ? 'selected' : ''}>${opt}</option>`;
             });
             selectHTML += `</select>`;
@@ -2367,7 +2018,6 @@ function mountCanvasShell() {
 window.PlatformRuntime = {
     resolveDatasetKey,
     resolveValuationTimestamp,
-    normalizeContractPayload,
     buildChartJsConfig,
     formatMetricValue,
     getPlatformThemeTokens,
