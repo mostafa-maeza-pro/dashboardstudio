@@ -1,5 +1,5 @@
 /**
- * PlatformRuntime.js V4.0
+ * PlatformRuntime.js V4.1
  * Universal Financial UI Chassis & High-Impact Charting Engine
  * Calypso Dashboard Studio (bydataset Contract Schema)
  */
@@ -695,6 +695,27 @@ function makeModalDraggableAndResizable(modalContainer, dragHandle) {
     }
 }
 
+function getEnlargedChartInstance(sourceId) {
+    if (!activeModalChartInstance || !activeModalChartInstance.canvas) return null;
+    if (!sourceId) return activeModalChartInstance;
+    const canvas = activeModalChartInstance.canvas;
+    if (canvas.dataset.sourceCanvasId === sourceId || canvas.id === `${sourceId}_modal_canvas`) {
+        return activeModalChartInstance;
+    }
+    return null;
+}
+
+function updateChartInstances(sourceId, primaryChart, updaterFn) {
+    if (typeof updaterFn !== 'function') return;
+    if (primaryChart) {
+        updaterFn(primaryChart);
+    }
+    const enlargedChart = getEnlargedChartInstance(sourceId);
+    if (enlargedChart && enlargedChart !== primaryChart) {
+        updaterFn(enlargedChart);
+    }
+}
+
 function bindModalEvents(getChartInstanceFn) {
     const modal = document.getElementById('ui-global-enlargement-modal');
     const modalContainer = modal ? modal.querySelector('.modal-container') : null;
@@ -805,6 +826,7 @@ function bindModalEvents(getChartInstanceFn) {
 
         if (modalCanvas && origChart) {
             modalCanvas.id = targetId + '_modal_canvas';
+            modalCanvas.dataset.sourceCanvasId = targetId;
             try {
                 const rawConfig = origChart.config;
                 const modalCtx = modalCanvas.getContext('2d');
@@ -2025,6 +2047,8 @@ window.PlatformRuntime = {
     createChassisComponent,
     bindChartInteractiveEvents,
     bindModalEvents,
+    getEnlargedChartInstance,
+    updateChartInstances,
     formatSubtitleTimestamp,
     formatInputCriteriaDateMask,
     formatIsoToDatetimeLocal,
